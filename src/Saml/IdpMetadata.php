@@ -32,8 +32,10 @@ class IdpMetadata
         $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
 
         try {
+            // An https address may only redirect to https. Plain http is only
+            // allowed for this computer, so it is not redirected anywhere.
             $response = Http::timeout(15)
-                ->withOptions(['allow_redirects' => ['max' => 3, 'protocols' => [$scheme]]])
+                ->withOptions(['allow_redirects' => $scheme === 'https' ? ['max' => 3, 'protocols' => ['https']] : false])
                 ->accept('application/samlmetadata+xml, application/xml, text/xml')
                 ->get($url);
         } catch (Throwable $e) {

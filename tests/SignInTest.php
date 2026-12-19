@@ -59,6 +59,50 @@ class SignInTest extends TestCase
     }
 
     #[Test]
+    public function the_claim_type_preset_reads_the_published_claim_names()
+    {
+        $this->configure(['attribute_preset' => 'claims']);
+
+        $this->signIn(['attributes' => [
+            'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress' => ['noor@example.com'],
+            'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname' => ['Noor'],
+            'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname' => ['Lindqvist'],
+            'http://schemas.microsoft.com/identity/claims/displayname' => ['Noor Lindqvist'],
+            'http://schemas.microsoft.com/ws/2008/06/identity/claims/groups' => ['web-editors'],
+        ]])->assertRedirect(cp_route('index'));
+
+        $user = User::findByEmail('noor@example.com');
+        $this->assertSame('Noor Lindqvist', $user->name());
+        $this->assertSame(['editor'], $user->explicitRoles()->keys()->all());
+        $this->assertSame(['marketing'], $user->groups()->keys()->all());
+    }
+
+    #[Test]
+    public function custom_attribute_names_are_read_and_empty_ones_are_ignored()
+    {
+        $this->configure([
+            'attribute_preset' => 'custom',
+            'attribute_email' => 'mail',
+            'attribute_first_name' => '',
+            'attribute_last_name' => '',
+            'attribute_name' => 'cn',
+            'attribute_groups' => 'memberOf',
+        ]);
+
+        $this->signIn(['attributes' => [
+            'mail' => ['noor@example.com'],
+            'cn' => ['Noor Lindqvist'],
+            'memberOf' => ['web-editors'],
+            FakeIdp::FIRST_NAME => ['Someone'],
+            FakeIdp::LAST_NAME => ['Else'],
+        ]])->assertRedirect(cp_route('index'));
+
+        $user = User::findByEmail('noor@example.com');
+        $this->assertSame('Noor Lindqvist', $user->name());
+        $this->assertSame(['editor'], $user->explicitRoles()->keys()->all());
+    }
+
+    #[Test]
     public function the_next_sign_in_finds_the_account_by_its_link_and_follows_changes()
     {
         $this->signIn();
