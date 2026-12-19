@@ -1,0 +1,69 @@
+{
+    "name": "karelialabs/statamic-sso",
+    "description": "SAML 2.0 single sign-on for the Statamic Control Panel. Sign in with your organisation's identity provider, create users at their first sign-in, keep roles in step with identity provider groups, and turn off password sign-in if you want.",
+    "type": "statamic-addon",
+    "license": "proprietary",
+    "keywords": [
+        "statamic",
+        "statamic-addon",
+        "sso",
+        "saml",
+        "saml2",
+        "single sign-on",
+        "identity provider",
+        "control panel",
+        "roles",
+        "user groups"
+    ],
+    "homepage": "https://ziroxonline111.github.io/karelia-labs/products/karelia-sso/",
+    "authors": [
+        {
+            "name": "Karelia Labs",
+            "homepage": "https://ziroxonline111.github.io/karelia-labs/"
+        }
+    ],
+    "support": {
+        "email": "support@karelialabs.com",
+        "docs": "https://ziroxonline111.github.io/karelia-labs/products/karelia-sso/docs/"
+    },
+    "autoload": {
+        "psr-4": {
+            "KareliaLabs\\Sso\\": "src"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "KareliaLabs\\Sso\\Tests\\": "tests"
+        }
+    },
+    "require": {
+        "php": "^8.3",
+        "ext-dom": "*",
+        "ext-openssl": "*",
+        "ext-zlib": "*",
+        "statamic/cms": "^6.45",
+        "onelogin/php-saml": "^4.6"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^10.8 || ^11.0",
+        "phpunit/phpunit": "^11.0 || ^12.0"
+    },
+    "config": {
+        "allow-plugins": {
+            "pixelfear/composer-dist-plugin": true
+        }
+    },
+    "extra": {
+        "statamic": {
+            "name": "Karelia SSO",
+            "description": "SAML 2.0 single sign-on for the Control Panel, with users created at first sign-in and roles kept in step with identity provider groups."
+        },
+        "laravel": {
+            "providers": [
+                "KareliaLabs\\Sso\\ServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

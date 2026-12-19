@@ -1,0 +1,13 @@
+{
+  "resources/css/addon.css": {
+    "file": "assets/addon-Ba4yTZAj.css",
+    "src": "resources/css/addon.css",
+    "isEntry": true
+  },
+  "resources/js/addon.js": {
+    "file": "assets/addon-CeCOct21.js",
+    "name": "addon",
+    "src": "resources/js/addon.js",
+    "isEntry": true
+  }
+}
