@@ -3,15 +3,18 @@
 namespace KareliaLabs\Sso\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use KareliaLabs\Sso\KeyPair;
 use KareliaLabs\Sso\Links;
+use KareliaLabs\Sso\LinksUnavailable;
 use KareliaLabs\Sso\Saml\IdpMetadata;
 use KareliaLabs\Sso\Settings;
 use KareliaLabs\Sso\SignedIn;
 use KareliaLabs\Sso\Urls;
 use KareliaLabs\Sso\Validation\Certificates;
 use RuntimeException;
+use Statamic\Facades\CP\Toast;
 use Statamic\Facades\User;
 use Statamic\Http\Controllers\CP\CpController;
 use Statamic\Statamic;
@@ -47,7 +50,7 @@ class OverviewController extends CpController
             'mappingCount' => count(Settings::groupMappings()),
             'trustedDomains' => Settings::trustedDomains(),
             'createUsers' => Settings::createUsers(),
-            'linkedCount' => Links::count(),
+            'linkedCount' => $this->linkedCount(),
             'settingsUrl' => $addon->settingsUrl(),
             'importUrl' => cp_route('karelia-sso.import'),
             'testUrl' => Urls::login().'?test=1',
@@ -99,6 +102,18 @@ class OverviewController extends CpController
                 ->values()
                 ->all(),
         ];
+    }
+
+    private function linkedCount(): int
+    {
+        try {
+            return Links::count();
+        } catch (LinksUnavailable $e) {
+            Log::error('Karelia SSO: '.$e->getMessage());
+            Toast::error(__('The single sign-on links file could not be read, so every single sign-on is refused until it is fixed. The site log says why.'));
+
+            return 0;
+        }
     }
 
     private function authorizeSuper(): void

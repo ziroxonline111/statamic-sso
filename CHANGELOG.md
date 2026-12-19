@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.1 (2026-12-19)
+
+### Security
+
+- **An account linked by email now belongs only to the person who signed in.** Before, someone who had made an account with a colleague's email address, for example by registering on the front end, could go on using it after the colleague's first single sign-on linked it: their password, sessions, remember-me cookie, passkeys and two-factor authentication all kept working, now with the roles that single sign-on gave the account. The first link by email now replaces the password with a random one, signs out every earlier session on the front end and in the Control Panel, refuses earlier remember-me cookies, and removes the account's passkeys and Statamic two-factor authentication. A save of the account by a request that read it before the link is refused, so it cannot bring them back.
+- **Enforced single sign-on could be passed by signing out first.** Signing out on the front end left the mark that a session started with single sign-on, so a password sign-in afterwards in the same browser counted as single sign-on. The mark is now removed at every sign-out and at every other sign-in.
+- **Impersonation.** The exception that keeps a super admin's session working while they impersonate someone under enforced single sign-on now holds only for the impersonation that this super admin started.
+- **Metadata import.** Link-local addresses, such as a cloud server's metadata service, are refused after the host name is looked up, and the download connects to the addresses that were checked. Redirects are followed by Karelia SSO itself: at most three, to HTTPS addresses that pass the same checks. A download stops at 2 MB while it is read, instead of being read whole first. A failed download shows a general message, and the details go to the log. Plain HTTP must also lead to this machine after the look-up.
+- **Log entries.** Text from a sign-in response that has not been verified, and from download errors, is logged without line breaks or control characters, so it cannot pose as other log entries.
+- **`links.json`.** A links file that cannot be read or is damaged now refuses every single sign-on, with the reason in the log and a warning on **Tools → Single Sign-On**. Before, it counted as a file without links. The file is now written to a temporary file and renamed into place while a lock is held, so a crash or two sign-ins at once cannot damage it.
+
+### Changed
+
+- A single sign-on now counts as a fresh sign-in for Statamic's elevated sessions, the same as a password, passkey or OAuth sign-in. A super admin who signed in with single sign-on can impersonate someone, and stop, while single sign-on is enforced.
+- The README says more about linking by email, two-factor authentication, NameIDs and the *Super admin* setting.
+
+### Upgrading
+
+- Accounts that 1.0.0 already linked by email are not reset by this update. Their links have `"how": "email"` in `storage/app/private/karelia-sso/links.json`. If someone else could have made such an account before it was linked, keep a copy of the file and remove that entry. At the person's next single sign-on, the account is linked by email again and reset as described above.
+
 ## 1.0.0 (2026-12-19)
 
 First release.

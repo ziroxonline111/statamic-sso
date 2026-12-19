@@ -2,10 +2,14 @@
 
 namespace KareliaLabs\Sso\Tests;
 
+use ArrayObject;
 use Illuminate\Http\Request;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\TestResponse;
 use KareliaLabs\Sso\Links;
+use KareliaLabs\Sso\Saml\Dns;
 use KareliaLabs\Sso\Saml\Requests;
 use KareliaLabs\Sso\ServiceProvider;
 use KareliaLabs\Sso\Settings;
@@ -22,6 +26,10 @@ abstract class TestCase extends AddonTestCase
     use PreventsSavingStacheItemsToDisk;
 
     protected string $addonServiceProvider = ServiceProvider::class;
+
+    private string $browser = 'first';
+
+    private array $browsers = [];
 
     protected function setUp(): void
     {
@@ -141,6 +149,41 @@ abstract class TestCase extends AddonTestCase
         return $this->postResponse(FakeIdp::response(array_merge(['in_response_to' => $id], $options)));
     }
 
+    /**
+     * Goes on in another browser: its own session, sign-ins and cookies. A
+     * browser used before comes back with the session it had.
+     */
+    protected function inBrowser(string $name): static
+    {
+        $session = $this->app['session.store'];
+        $this->browsers[$this->browser] = $session->all();
+
+        $session->flush();
+        $session->put($this->browsers[$name] ?? []);
+
+        $this->app['auth']->forgetGuards();
+        $this->defaultCookies = $this->unencryptedCookies = [];
+        $this->browser = $name;
+
+        return $this;
+    }
+
+    /** Answers the address lookups of a metadata download, for hosts that do not exist. */
+    protected function dns(array $answers): void
+    {
+        $this->app->instance(Dns::class, new class($answers) extends Dns
+        {
+            public function __construct(private array $answers)
+            {
+            }
+
+            public function addresses(string $host): array
+            {
+                return $this->answers[$host] ?? [];
+            }
+        });
+    }
+
     protected function cp(string $path = ''): string
     {
         return '/'.trim(config('statamic.cp.route', 'cp'), '/').'/'.ltrim($path, '/');
@@ -154,6 +197,20 @@ abstract class TestCase extends AddonTestCase
             File::delete($path);
         }
 
-        File::delete([Links::path(), resource_path('users/roles.yaml'), resource_path('users/groups.yaml')]);
+        if (is_dir(Links::path())) {
+            File::deleteDirectory(Links::path());
+        }
+
+        File::delete([Links::path(), Links::path().'.lock', resource_path('users/roles.yaml'), resource_path('users/groups.yaml')]);
+    }
+
+    /** Collects what the site logs from now on, one "level: message" line each. */
+    protected function captureLog(): ArrayObject
+    {
+        $lines = new ArrayObject;
+
+        Event::listen(MessageLogged::class, fn (MessageLogged $e) => $lines->append($e->level.': '.$e->message));
+
+        return $lines;
     }
 }

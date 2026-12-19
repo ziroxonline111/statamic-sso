@@ -2,6 +2,7 @@
 
 namespace KareliaLabs\Sso;
 
+use Illuminate\Support\Facades\Log;
 use KareliaLabs\Sso\Saml\Assertion;
 use KareliaLabs\Sso\Saml\SignInFailed;
 use Statamic\Contracts\Auth\User as UserContract;
@@ -36,7 +37,11 @@ class Provisioner
             return $plan->refuse(new SignInFailed('pro', 'Statamic Pro is not enabled. Single sign-on creates users and gives them roles, which are Pro features.'));
         }
 
-        $this->findUser($plan, $assertion);
+        try {
+            $this->findUser($plan, $assertion);
+        } catch (LinksUnavailable $e) {
+            return $plan->refuse(new SignInFailed('links', $e->getMessage()));
+        }
 
         if ($plan->refusal) {
             return $plan;
@@ -165,6 +170,11 @@ class Provisioner
         } else {
             $user = $plan->user;
             $this->updateDetails($user, $plan);
+
+            // Someone else may have made this account, or given it this email address.
+            if ($plan->how === 'email') {
+                Credentials::reset($user);
+            }
         }
 
         foreach ($plan->addRoles as $role) {
@@ -186,7 +196,15 @@ class Provisioner
         $user->save();
 
         if ($plan->how !== 'linked') {
-            Links::link(Settings::idpEntityId(), $plan->nameId, (string) $user->id(), $plan->how === 'create' ? 'created' : 'email');
+            try {
+                Links::link(Settings::idpEntityId(), $plan->nameId, (string) $user->id(), $plan->how === 'create' ? 'created' : 'email');
+            } catch (LinksUnavailable $e) {
+                throw new SignInFailed('links', $e->getMessage());
+            }
+        }
+
+        if ($plan->how === 'email') {
+            Log::notice('Karelia SSO: the existing account '.LogText::clean((string) $user->email()).' was linked to single sign-on by its email address. Its password, remember-me token, passkeys and two-factor authentication were reset, and its earlier sessions are signed out.');
         }
 
         if ($plan->refusal) {

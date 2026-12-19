@@ -64,6 +64,7 @@ class ControlPanelTest extends TestCase
     public function metadata_can_be_imported_from_an_https_address()
     {
         Http::fake(['https://idp.example.test/metadata' => Http::response(FakeIdp::metadata())]);
+        $this->dns(['idp.example.test' => ['203.0.113.10']]);
 
         $this->actingAs($this->super())
             ->postJson(cp_route('karelia-sso.import'), ['url' => 'https://idp.example.test/metadata'])

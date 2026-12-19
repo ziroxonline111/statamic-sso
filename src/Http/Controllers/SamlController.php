@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
+use KareliaLabs\Sso\LogText;
 use KareliaLabs\Sso\Plan;
 use KareliaLabs\Sso\Provisioner;
 use KareliaLabs\Sso\Saml\Assertion;
@@ -67,7 +68,8 @@ class SamlController extends Controller
         try {
             $parked = ['assertion' => app(ResponseValidator::class)->validate($request->input('SAMLResponse'))->toArray()];
         } catch (SignInFailed $e) {
-            Log::warning("Karelia SSO: a sign-in response was refused ({$e->reason}): {$e->detail}");
+            // The response was not verified: what it says is only logged, made safe for one log line.
+            Log::warning('Karelia SSO: a sign-in response was refused ('.$e->reason.'): '.LogText::clean($e->detail));
             $parked = ['failure' => ['reason' => $e->reason, 'detail' => $e->detail, 'request' => $e->requestId]];
         }
 
@@ -116,10 +118,14 @@ class SamlController extends Controller
         }
 
         Auth::guard(config('statamic.users.guards.cp', 'web'))->login($user);
+
+        // A sign-in at the identity provider is a fresh sign-in, as with Statamic's own
+        // OAuth sign-in. An account linked by email has no password its owner knows.
+        $request->session()->elevate();
         $request->session()->regenerate();
         SignedIn::mark($request, $user, 'sso');
 
-        Log::info('Karelia SSO: '.$user->email().' signed in with single sign-on ('.$plan->how.').');
+        Log::info('Karelia SSO: '.LogText::clean((string) $user->email()).' signed in with single sign-on ('.$plan->how.').');
 
         return redirect()->intended(cp_route('index'));
     }
@@ -155,7 +161,7 @@ class SamlController extends Controller
     private function failed(Request $request, SignInFailed $e, bool $test = false, bool $logged = false)
     {
         if (! $logged) {
-            Log::warning("Karelia SSO: a sign-in was refused ({$e->reason}): {$e->detail}");
+            Log::warning('Karelia SSO: a sign-in was refused ('.$e->reason.'): '.LogText::clean($e->detail));
         }
 
         if ($test) {

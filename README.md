@@ -44,7 +44,7 @@ composer require karelialabs/statamic-sso
 
 1. Open **Tools → Single Sign-On**. Under **1. Give these to your identity provider**, copy the metadata address and add this site to your identity provider as a SAML application (also called a service provider or relying party). If your identity provider cannot read metadata, copy the entity ID, the reply URL (assertion consumer service) and the certificate.
 2. In your identity provider:
-   - Send a NameID that stays the same for each person. A **persistent** NameID is best, because people keep their account when their email address changes. An email address or a username also works. A temporary (transient) NameID is refused, because it changes at every sign-in.
+   - Send a NameID that stays the same for each person and is never given to anyone else, also after they leave. Use a **persistent** NameID: it is made for this, and people keep their account when their email address changes. An email address or a username works only if your organization never gives it to another person later, because whoever has the NameID signs in to the account it is linked to. A temporary (transient) NameID is refused, because it changes at every sign-in.
    - Send the email address, the name and the groups as attributes.
    - Sign the response or the assertion with SHA-256.
    - Give the people who should get in access to the application.
@@ -65,7 +65,15 @@ At each sign-in, the account is found like this:
 
 Then the name and the email address are updated from the identity provider (the email address only if no other user has it), mapped roles and user groups are given and taken away, and the person is signed in if they have access to the Control Panel: a role or user group with *Access Control Panel*, or super admin. Someone who no longer has access gets the updated roles and user groups, but is not signed in.
 
-A role with the *Super admin* permission makes everyone who gets it a super admin, so map it only from a group you trust with that.
+**The first time an existing account is linked by email**, the person who just signed in with the identity provider becomes the only one who can use it. Karelia SSO:
+
+- replaces its password with a long random one that nobody knows,
+- signs out every session that was already signed in to it, on the front end and in the Control Panel, and refuses its remember-me cookies,
+- removes its passkeys and its Statamic two-factor authentication.
+
+The single sign-on that links the account stays signed in. If passwords are allowed on your site, the person can set a new one with *Forgot password*. Until then, when Statamic wants to confirm it is them, for example before they impersonate someone, they sign out and sign in with single sign-on again. Accounts that single sign-on creates and accounts that are already linked are not changed. The reset is written to your site's log.
+
+A role with the *Super admin* permission makes everyone who gets it a super admin, so map it only from a group you trust with that. Karelia SSO never changes the *Super admin* setting in a user's own account: someone who is a super admin that way stays one, whatever their groups are, until you change it yourself.
 
 Accounts created by single sign-on have no password.
 
@@ -110,17 +118,18 @@ Super admins only. People with *Configure addons* cannot open or save these sett
 ## Good to know
 
 - **Passwords keep working until you enforce single sign-on.** Anyone with a password can still sign in with it, and Statamic's *Forgot password* lets anyone with an account set one, also people whose account was created by single sign-on. Removing someone in your identity provider keeps them out only when single sign-on is enforced; otherwise delete their Statamic account too. A session they already have lasts until it ends.
-- **Keep `storage/app/private/karelia-sso/` with your site.** It holds the site's own key pair (`sp.key` and `sp.crt`), created the first time it is needed, and `links.json`, which links each identity provider account to its user under a hash of the identity provider and the NameID. A new Laravel project keeps `storage/app/private` out of git, so the folder lives only on the server: back it up and keep it across deployments. If `links.json` is lost, people whose account was created by single sign-on can only sign in again if their email domain is trusted. If the key pair is lost, a new one is made, and your identity provider needs the new certificate if it checks signed requests. The certificate is valid for ten years. Deleting a user removes their link.
+- **Keep `storage/app/private/karelia-sso/` with your site.** It holds the site's own key pair (`sp.key` and `sp.crt`), created the first time it is needed, and `links.json`, which links each identity provider account to its user under a hash of the identity provider and the NameID. A new Laravel project keeps `storage/app/private` out of git, so the folder lives only on the server: back it up and keep it across deployments. If `links.json` is lost, people whose account was created by single sign-on can only sign in again if their email domain is trusted. If it cannot be read or is damaged, every single sign-on is refused until you restore it, instead of treating everyone as new. **Tools → Single Sign-On** then shows a warning, and the log says why. If the key pair is lost, a new one is made, and your identity provider needs the new certificate if it checks signed requests. The certificate is valid for ten years. Deleting a user removes their link.
 - **Each copy of your site needs its own application in your identity provider.** The addresses are made from `APP_URL`, so staging and production have different ones.
 - **Several web servers?** Pending sign-ins, answers on their way and used assertions are kept in Laravel's cache, so all servers must share one cache store, such as Redis or the database.
 - **Sign-in starts on this site.** A link or bookmark to `https://your-site/sso/login` starts a sign-in. Responses the site did not ask for are refused.
 - **No single logout.** Signing out of Statamic does not sign you out of your identity provider, or the other way round. Sessions last as long as Statamic's session lifetime.
 - **Encrypted assertions are not supported** in this version. Responses must be signed.
 - **The reply URL works without cookies.** Your identity provider posts the answer from another site, so the browser leaves this site's cookies out. Karelia SSO checks the answer there, keeps the result for two minutes under a one-time key, and finishes the sign-in on a page of this site where the browser sends its session again.
-- **People without a password** are asked by Statamic for a code sent by email when it needs to confirm it is them, so your site needs to be able to send email.
+- **Statamic's own two-factor authentication is not asked for at single sign-on.** Your identity provider decides how people prove who they are, so require multi-factor authentication there. Statamic still asks for its code when someone signs in with a password.
+- **People without a password** are asked by Statamic for a code sent by email when it needs to confirm it is them, so your site needs to be able to send email. Right after a single sign-on, Statamic does not ask, the same as after any other sign-in.
 - **It covers the Control Panel.** Your site's front end, the REST API and GraphQL are not affected.
 - **It extends Statamic's Control Panel sign-in controller** to add the button and to refuse passwords when single sign-on is enforced, so another addon that replaces the same controller cannot be used alongside it.
-- **Network requests.** Karelia SSO contacts your identity provider only when a super admin imports metadata from an address. It has no telemetry and never contacts us.
+- **Network requests.** Karelia SSO contacts your identity provider only when a super admin imports metadata from an address. It uses HTTPS, or plain HTTP only to this machine, and never connects to a link-local address such as a cloud server's metadata service. It follows at most three redirects, to HTTPS addresses only, and reads at most 2 MB. Addresses on your own network are allowed, because that is where AD FS often lives. If the download fails, the reason is written to the log. It has no telemetry and never contacts us.
 - **The settings are saved with Statamic's addon settings**, by default in `resources/addons/statamic-sso.yaml`, so they can go into git with the rest of your site. They contain no secrets: the identity provider's certificate is public.
 
 ## Uninstalling

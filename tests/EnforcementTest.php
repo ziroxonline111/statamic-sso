@@ -3,9 +3,14 @@
 namespace KareliaLabs\Sso\Tests;
 
 use KareliaLabs\Sso\BreakGlass;
+use KareliaLabs\Sso\Credentials;
 use KareliaLabs\Sso\Settings;
 use KareliaLabs\Sso\SignedIn;
+use KareliaLabs\Sso\Tests\Support\FakeIdp;
 use PHPUnit\Framework\Attributes\Test;
+use Statamic\Auth\PermissionCache;
+use Statamic\Facades\Role;
+use Statamic\Facades\User;
 
 class EnforcementTest extends TestCase
 {
@@ -115,19 +120,117 @@ class EnforcementTest extends TestCase
             ->assertRedirect(cp_route('login'));
     }
 
+    private function superAdminSignsInWithSso()
+    {
+        Role::make('administrator')->title('Administrator')->permissions(['super'])->save();
+        $this->configure(['enforce' => true, 'group_mappings' => [['group' => 'web-admins', 'roles' => ['administrator'], 'groups' => []]]]);
+
+        $this->signIn(['attributes' => FakeIdp::attributes([FakeIdp::GROUPS => ['web-admins']])])->assertRedirect(cp_route('index'));
+        app(PermissionCache::class)->clear();
+
+        return User::findByEmail('noor@example.com');
+    }
+
+    private function impersonate($user): void
+    {
+        $this->postJson(cp_route('users.actions.run'), ['action' => 'impersonate', 'selections' => [$user->id()], 'values' => []])->assertOk();
+    }
+
     #[Test]
-    public function a_super_admin_who_impersonates_someone_keeps_their_session()
+    public function a_super_admin_who_signed_in_with_single_sign_on_can_impersonate_someone_and_stop()
+    {
+        // The editor's account was linked by email once, so its sign-in methods were reset then.
+        $editor = $this->user('editor@example.com', ['editor']);
+        Credentials::reset($editor);
+        $editor->save();
+
+        $admin = $this->superAdminSignsInWithSso();
+
+        $this->get($this->cp('dashboard'))->assertOk();
+
+        $this->impersonate($editor);
+        $this->assertAuthenticatedAs($editor);
+        $this->get($this->cp('dashboard'))->assertOk();
+        $this->get($this->cp('dashboard'))->assertOk();
+        $this->assertAuthenticatedAs($editor);
+
+        $this->get(cp_route('impersonation.stop'))->assertRedirect(cp_route('users.index'));
+        $this->assertAuthenticatedAs($admin);
+        $this->get(cp_route('users.index'))->assertOk();
+        $this->assertSame('sso', session(SignedIn::KEY)['via']);
+        $this->assertArrayNotHasKey('impersonating', session(SignedIn::KEY));
+    }
+
+    #[Test]
+    public function the_impersonated_person_signing_out_ends_the_single_sign_on_session()
+    {
+        $editor = $this->user('editor@example.com', ['editor']);
+        $other = $this->user('other@example.com', ['author'])->password(self::PASSWORD)->save();
+        $this->superAdminSignsInWithSso();
+        $this->impersonate($editor);
+
+        // In the same browser: sign out on the front end, then someone signs in there with a password.
+        $this->get('/!/auth/logout');
+        $this->assertGuest();
+        $this->post('/!/auth/login', ['email' => 'other@example.com', 'password' => self::PASSWORD]);
+        $this->assertAuthenticatedAs($other);
+
+        $this->get($this->cp('dashboard'))->assertRedirect(cp_route('login'));
+        $this->assertGuest();
+    }
+
+    #[Test]
+    public function a_mark_counts_for_the_person_being_impersonated_only()
     {
         $admin = $this->super();
         $editor = $this->user('editor@example.com', ['editor']);
+        $author = $this->user('author@example.com', ['author']);
+
+        foreach ([
+            'a mark without the impersonation' => ['user' => (string) $admin->id(), 'via' => 'sso'],
+            'a mark for another impersonation' => ['user' => (string) $admin->id(), 'via' => 'sso', 'impersonating' => (string) $editor->id()],
+        ] as $case => $marker) {
+            $this->actingAs($author)
+                ->withSession([SignedIn::KEY => $marker, 'statamic_impersonated_by' => $admin->id()])
+                ->get($this->cp('dashboard'))
+                ->assertRedirect(cp_route('login'), "Let in with {$case}.");
+        }
 
         $this->actingAs($editor)
-            ->withSession([
-                SignedIn::KEY => ['user' => (string) $admin->id(), 'via' => 'sso'],
-                'statamic_impersonated_by' => $admin->id(),
-            ])
+            ->withSession([SignedIn::KEY => ['user' => (string) $admin->id(), 'via' => 'sso', 'impersonating' => (string) $editor->id()], 'statamic_impersonated_by' => $admin->id()])
             ->get($this->cp('dashboard'))
             ->assertOk();
+    }
+
+    #[Test]
+    public function signing_out_ends_the_single_sign_on_session_before_a_password_sign_in()
+    {
+        $this->signIn()->assertRedirect(cp_route('index'));
+        $this->get($this->cp('dashboard'))->assertOk();
+
+        // The front-end sign-out keeps the session. Later the person gets a password, for example with "Forgot password".
+        $this->get('/!/auth/logout');
+        $this->assertGuest();
+        $this->assertNull(session(SignedIn::KEY));
+        User::findByEmail('noor@example.com')->password(self::PASSWORD)->save();
+
+        $this->post('/!/auth/login', ['email' => 'noor@example.com', 'password' => self::PASSWORD]);
+        $this->assertAuthenticated();
+
+        $this->get($this->cp('dashboard'))->assertRedirect(cp_route('login'));
+        $this->assertGuest();
+    }
+
+    #[Test]
+    public function a_password_sign_in_replaces_the_single_sign_on_session()
+    {
+        $this->signIn()->assertRedirect(cp_route('index'));
+        User::findByEmail('noor@example.com')->password(self::PASSWORD)->save();
+
+        $this->post('/!/auth/login', ['email' => 'noor@example.com', 'password' => self::PASSWORD]);
+
+        $this->assertNull(session(SignedIn::KEY));
+        $this->get($this->cp('dashboard'))->assertRedirect(cp_route('login'));
     }
 
     #[Test]
