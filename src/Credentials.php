@@ -8,7 +8,9 @@ use Illuminate\Support\Str;
 use Statamic\Auth\Eloquent\User as EloquentUser;
 use Statamic\Contracts\Auth\User as UserContract;
 use Statamic\Events\UserSaving;
+use Statamic\Facades\OAuth;
 use Statamic\Facades\User;
+use WeakMap;
 
 /**
  * When single sign-on links an existing account by its email address, the
@@ -17,7 +19,8 @@ use Statamic\Facades\User;
  * made that account, or changed its email address, before.
  *
  * reset() takes away every other way into the account: the password, the
- * remember-me token, passkeys and two-factor authentication. It also stamps
+ * remember-me token, passkeys, two-factor authentication and accounts at
+ * Statamic's OAuth providers that were connected to it. It also stamps
  * the account with the time of the reset. Each session remembers which stamp
  * its user had when it signed in, so a session that signed in before the
  * reset no longer matches and is signed out on its next request.
@@ -31,6 +34,9 @@ class Credentials
     public const SESSION = 'karelia_sso.credentials';
 
     private const TWO_FACTOR = ['two_factor_secret', 'two_factor_recovery_codes', 'two_factor_confirmed_at'];
+
+    /** Users that were just reset, whose next save is the reset itself. */
+    private static ?WeakMap $resetting = null;
 
     /** Call before saving the user. */
     public static function reset(UserContract $user): void
@@ -52,7 +58,16 @@ class Credentials
             $user->passkeys()->each->delete();
         }
 
+        foreach (OAuth::providers() as $provider) {
+            if ($provider->isConnectedTo($user)) {
+                $provider->forgetUser($user);
+            }
+        }
+
         $user->setPreference(self::RESET_AT, now('UTC')->format('Y-m-d\TH:i:s.u\Z'));
+
+        self::$resetting ??= new WeakMap;
+        self::$resetting[$user] = true;
     }
 
     public static function resetAt(UserContract $user): ?string
@@ -106,20 +121,22 @@ class Credentials
     /**
      * A request that read the user before a reset, and saves the user after
      * it, would put the old password, passkeys and two-factor setup back.
-     * Such saves are refused.
+     * Once an account has been reset, only a copy with its current stamp may
+     * be saved, apart from the next reset itself. The stamp is a preference,
+     * which the account's user can set too, so a stamp set in advance cannot
+     * stop a reset either.
      */
     public static function refuseStaleSave(UserSaving $event): ?bool
     {
         $user = $event->user;
 
-        if (! $user->id() || ($stored = self::storedResetAt($user)) === null) {
+        if (self::$resetting !== null && isset(self::$resetting[$user])) {
+            unset(self::$resetting[$user]);
+
             return null;
         }
 
-        // The stamps are UTC times in one format, so they sort as text. A newer stamp is a new reset.
-        $saving = self::resetAt($user);
-
-        if ($saving !== null && $saving >= $stored) {
+        if (! $user->id() || ($stored = self::storedResetAt($user)) === null || self::resetAt($user) === $stored) {
             return null;
         }
 

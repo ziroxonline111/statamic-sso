@@ -3,11 +3,14 @@
 namespace KareliaLabs\Sso\Tests\Concerns;
 
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use KareliaLabs\Sso\Credentials;
 use KareliaLabs\Sso\Links;
 use KareliaLabs\Sso\Tests\Support\FakeIdp;
 use PHPUnit\Framework\Attributes\Test;
+use Statamic\Auth\PermissionCache;
+use Statamic\Facades\OAuth;
 use Statamic\Facades\User;
 use Symfony\Component\Uid\Uuid;
 use Webauthn\CredentialRecord;
@@ -67,6 +70,9 @@ trait LinksAccountsByEmail
         $this->inBrowser('colleague');
 
         $this->signIn()->assertRedirect(cp_route('index'));
+
+        // The sign-in gave the account its roles. Statamic keeps permissions for the rest of a request, here of the test.
+        app(PermissionCache::class)->clear();
     }
 
     #[Test]
@@ -165,6 +171,26 @@ trait LinksAccountsByEmail
         $this->assertNull($account->get('two_factor_recovery_codes'));
         $this->assertNull($account->get('two_factor_confirmed_at'));
         $this->assertCount(0, $account->passkeys());
+    }
+
+    #[Test]
+    public function accounts_at_oauth_providers_are_disconnected()
+    {
+        config(['statamic.oauth.providers' => ['github']]);
+        $account = $this->registerAsColleague();
+        $github = OAuth::provider('github');
+
+        try {
+            $github->setUserProviderId($account, 'attacker-on-github');
+            $this->assertSame((string) $account->id(), (string) User::findByOAuthId($github, 'attacker-on-github')?->id());
+
+            $this->colleagueSignsInWithSso();
+
+            $this->assertFalse($github->isConnectedTo($account));
+            $this->assertNull(User::findByOAuthId($github, 'attacker-on-github'));
+        } finally {
+            File::delete(storage_path('statamic/oauth/github.php'));
+        }
     }
 
     #[Test]

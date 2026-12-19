@@ -69,9 +69,10 @@ Then the name and the email address are updated from the identity provider (the 
 
 - replaces its password with a long random one that nobody knows,
 - signs out every session that was already signed in to it, on the front end and in the Control Panel, and refuses its remember-me cookies,
-- removes its passkeys and its Statamic two-factor authentication.
+- removes its passkeys and its Statamic two-factor authentication,
+- disconnects the accounts at other sign-in providers, such as GitHub or Google, that were connected to it with Statamic's OAuth sign-in.
 
-The single sign-on that links the account stays signed in. If passwords are allowed on your site, the person can set a new one with *Forgot password*. Until then, when Statamic wants to confirm it is them, for example before they impersonate someone, they sign out and sign in with single sign-on again. Accounts that single sign-on creates and accounts that are already linked are not changed. The reset is written to your site's log.
+The single sign-on that links the account stays signed in. If passwords are allowed on your site, the person can set a new one with *Forgot password*. Until then, when Statamic wants to confirm it is them, for example before they impersonate someone, they sign out and sign in with single sign-on again. Accounts that single sign-on creates and accounts that are already linked are not changed. The reset is written to your site's log. If the account cannot be saved, for example because another addon refuses it, the sign-in stops and nothing is linked.
 
 A role with the *Super admin* permission makes everyone who gets it a super admin, so map it only from a group you trust with that. Karelia SSO never changes the *Super admin* setting in a user's own account: someone who is a super admin that way stays one, whatever their groups are, until you change it yourself.
 

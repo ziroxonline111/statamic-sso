@@ -5,6 +5,7 @@ namespace KareliaLabs\Sso\Tests;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use KareliaLabs\Sso\Credentials;
 use KareliaLabs\Sso\Tests\Concerns\LinksAccountsByEmail;
 use KareliaLabs\Sso\Tests\Support\EloquentUser;
 use PHPUnit\Framework\Attributes\Test;
@@ -75,6 +76,33 @@ class LinkByEmailEloquentTest extends TestCase
     protected function passkeyClass(): string
     {
         return Passkey::class;
+    }
+
+    #[Test]
+    public function a_reset_time_set_in_advance_does_not_stop_the_reset()
+    {
+        $account = $this->registerAsColleague();
+
+        // Whoever can use the Control Panel can set any preference of their own, also this one.
+        User::find($account->id())->setPreference(Credentials::RESET_AT, '9999-12-31T23:59:59.999999Z')->save();
+        $this->attackerSignsIn('attacker, after setting the time');
+        $copy = User::make()->model(EloquentUser::find($account->id()));
+
+        $this->colleagueSignsInWithSso();
+
+        // A copy read before the link carries the time that was set in advance, later than the reset.
+        $this->assertFalse($copy->password(self::$attackerPassword)->save());
+
+        // Read from the database itself: the repository keeps handing out the copy that was reset in memory.
+        $stored = EloquentUser::find($account->id());
+        $this->assertFalse(Hash::check(self::$attackerPassword, $stored->password));
+        $this->assertNotSame('9999-12-31T23:59:59.999999Z', $stored->preferences[Credentials::RESET_AT] ?? null);
+
+        $this->get($this->cp('dashboard'))->assertOk();
+
+        $this->inBrowser('attacker, after setting the time');
+        $this->get($this->cp('dashboard'))->assertRedirect(cp_route('login'));
+        $this->assertGuest();
     }
 
     #[Test]

@@ -2,11 +2,13 @@
 
 namespace KareliaLabs\Sso\Tests;
 
+use Illuminate\Support\Facades\Event;
 use KareliaLabs\Sso\Http\Controllers\SamlController;
 use KareliaLabs\Sso\Links;
 use KareliaLabs\Sso\SignedIn;
 use KareliaLabs\Sso\Tests\Support\FakeIdp;
 use PHPUnit\Framework\Attributes\Test;
+use Statamic\Events\UserSaving;
 use Statamic\Facades\User;
 
 class SignInTest extends TestCase
@@ -313,6 +315,17 @@ class SignInTest extends TestCase
         $this->actingAs($this->user('editor@example.com', ['editor']));
 
         $this->get('/sso/login?test=1')->assertForbidden();
+    }
+
+    #[Test]
+    public function a_save_that_is_refused_stops_the_sign_in()
+    {
+        Event::listen(UserSaving::class, fn () => false);
+
+        $this->signIn()->assertForbidden()->assertSee('Single sign-on cannot be used right now.');
+
+        $this->assertGuest();
+        $this->assertNull(Links::find(FakeIdp::ENTITY_ID, 'noor'));
     }
 
     #[Test]

@@ -193,7 +193,10 @@ class Provisioner
             $user->removeFromGroup($group);
         }
 
-        $user->save();
+        // A listener may refuse the save. Then the sign-in stops here: nobody is linked or signed in.
+        if ($user->save() === false) {
+            throw new SignInFailed('not_saved', 'The account '.$user->email().' could not be saved: a listener of the UserSaving or UserCreating event refused it.');
+        }
 
         if ($plan->how !== 'linked') {
             try {
@@ -204,7 +207,7 @@ class Provisioner
         }
 
         if ($plan->how === 'email') {
-            Log::notice('Karelia SSO: the existing account '.LogText::clean((string) $user->email()).' was linked to single sign-on by its email address. Its password, remember-me token, passkeys and two-factor authentication were reset, and its earlier sessions are signed out.');
+            Log::notice('Karelia SSO: the existing account '.LogText::clean((string) $user->email()).' was linked to single sign-on by its email address. Its password, remember-me token, passkeys, two-factor authentication and OAuth connections were reset, and its earlier sessions are signed out.');
         }
 
         if ($plan->refusal) {

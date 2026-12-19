@@ -33,7 +33,7 @@ class SignInFailed extends RuntimeException
             'not_created' => __('You do not have an account here. Ask an administrator for help.'),
             'no_access' => __('Your account has no access to the Control Panel. Ask an administrator for help.'),
             'pro' => __('Single sign-on needs Statamic Pro.'),
-            'links' => __('Single sign-on cannot be used right now. Ask an administrator for help.'),
+            'links', 'not_saved' => __('Single sign-on cannot be used right now. Ask an administrator for help.'),
             default => __('The answer from your identity provider could not be verified, so you were not signed in. Please try again. If it keeps happening, ask an administrator to check the single sign-on settings.'),
         };
     }
