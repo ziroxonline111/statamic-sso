@@ -20,6 +20,10 @@
 
 - Accounts that 1.0.0 already linked by email are not reset by this update. Their links have `"how": "email"` in `storage/app/private/karelia-sso/links.json`. If someone else could have made such an account before it was linked, keep a copy of the file and remove that entry. At the person's next single sign-on, the account is linked by email again and reset as described above.
 
+### Licence and privacy
+
+- The privacy policy is now version 1.1. It describes the reset of accounts linked by email and the time of the reset that is kept with the account. Read it at https://ziroxonline111.github.io/karelia-labs/products/karelia-sso/privacy/. The licence agreement is unchanged.
+
 ## 1.0.0 (2026-12-19)
 
 First release.
